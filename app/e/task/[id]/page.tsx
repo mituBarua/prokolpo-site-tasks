@@ -4,16 +4,19 @@ import { supabaseServer } from "@/lib/supabase/server";
 import { fmtDay, fmtTime, bdToday } from "@/lib/util";
 import ProgressStepper from "@/components/ProgressStepper";
 import { saveTaskUpdate } from "../../actions";
+import { getSite } from "@/lib/pms";
+import { requireEngineer } from "@/lib/auth";
 
 export default async function TaskUpdatePage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ error?: string }> }) {
   const { id } = await params;
   const { error } = await searchParams;
+  await requireEngineer();
   const sb = await supabaseServer();
-  const { data: task } = await sb.from("tasks").select("id, title, due_date, progress, project_id, project:projects(name)").eq("id", id).maybeSingle();
+  const { data: task } = await sb.from("tasks").select("id, title, due_date, progress, project_id").eq("id", id).maybeSingle();
   if (!task) notFound();
+  const project = await getSite(task.project_id);
   const { data: last } = await sb.from("task_updates").select("progress, note, created_at, update_date")
     .eq("task_id", id).order("created_at", { ascending: false }).limit(1).maybeSingle();
-  const project = Array.isArray(task.project) ? task.project[0] : task.project;
   const lastText = last
     ? `last update ${last.update_date === bdToday() ? `today ${fmtTime(last.created_at)}` : fmtDay(last.update_date)} · ${last.progress}%`
     : "no update yet";

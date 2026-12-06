@@ -5,6 +5,7 @@ import { addDays, bdToday, fmtDay, fmtTime } from "@/lib/util";
 import { Brand, Empty } from "@/components/ui";
 import EngineerNav from "@/components/EngineerNav";
 import { logout } from "@/app/login/actions";
+import { listSites, siteNames } from "@/lib/pms";
 
 type Search = Promise<{ site?: string; saved?: string; sent?: string }>;
 
@@ -14,8 +15,7 @@ export default async function EngineerHome({ searchParams }: { searchParams: Sea
   const sb = await supabaseServer();
   const today = bdToday();
 
-  const { data: sites } = await sb.from("projects").select("id, name").eq("engineer_id", me.id).eq("is_active", true).order("name");
-  const siteList = sites ?? [];
+  const siteList = await listSites({ engineerId: me.id });
   const site = siteList.find((s) => s.id === sp.site) ?? siteList[0];
 
   const { data: reportsToday } = await sb.from("daily_reports").select("project_id").eq("report_date", today).eq("engineer_id", me.id);
@@ -35,9 +35,11 @@ export default async function EngineerHome({ searchParams }: { searchParams: Sea
   }
 
   const { data: comments } = await sb.from("report_comments")
-    .select("id, body, created_at, author:profiles!report_comments_author_id_fkey(full_name), report:daily_reports!inner(report_date, engineer_id, project:projects(name))")
+    .select("id, body, created_at, author:profiles!report_comments_author_id_fkey(full_name), report:daily_reports!inner(report_date, engineer_id, project_id)")
     .eq("report.engineer_id", me.id).gte("report.report_date", addDays(today, -3))
     .order("created_at", { ascending: false }).limit(5);
+
+  const commentSites = await siteNames((comments ?? []).map((c) => one(c.report)?.project_id ?? "").filter(Boolean));
 
   return (
     <>
@@ -130,7 +132,7 @@ export default async function EngineerHome({ searchParams }: { searchParams: Sea
               const report = one(c.report);
               return (
                 <div key={c.id} className="card p-3 text-sm">
-                  <p className="text-xs text-muted">{author} · {one(report?.project)?.name} · {report ? fmtDay(report.report_date) : ""}</p>
+                  <p className="text-xs text-muted">{author} · {report ? commentSites.get(report.project_id) : ""} · {report ? fmtDay(report.report_date) : ""}</p>
                   <p>{c.body}</p>
                 </div>
               );

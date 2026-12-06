@@ -5,6 +5,8 @@ import { bdToday, fmtDay } from "@/lib/util";
 import StaffShell from "@/components/StaffShell";
 import { Badge, Chip, Empty } from "@/components/ui";
 import { confirmMistri } from "../actions";
+import { listSites } from "@/lib/pms";
+import { supabaseAdmin } from "@/lib/supabase/admin";
 
 type Search = Promise<{ f?: string; q?: string }>;
 
@@ -14,12 +16,14 @@ export default async function Dashboard({ searchParams }: { searchParams: Search
   const sb = await supabaseServer();
   const today = bdToday();
 
-  const [{ data: sites }, { data: reports }, { data: tasks }, { data: newMistri }] = await Promise.all([
-    sb.from("projects").select("id, name, engineer:profiles!projects_engineer_id_fkey(full_name)").eq("is_active", true).order("name"),
-    sb.from("daily_reports").select("id, project_id, attendance(day)").eq("report_date", today),
+  const [sites, { data: reports }, { data: tasks }, { data: newMistri }, { data: people }] = await Promise.all([
+    listSites(),
+    sb.from("daily_reports").select("id, project_id, site_attendance(day)").eq("report_date", today),
     sb.from("tasks").select("project_id, status, progress"),
-    sb.from("mistri").select("id, name, phone, trade, adder:profiles!mistri_added_by_fkey(full_name)").eq("verified", false).eq("is_active", true),
+    supabaseAdmin().from("labourers").select("id, name, phone, trade, added_by").eq("verified", false).eq("active", true).is("voided_at", null),
+    sb.from("profiles").select("id, full_name"),
   ]);
+  const nameOf = new Map((people ?? []).map((p) => [p.id, p.full_name]));
 
   const reportBySite = new Map((reports ?? []).map((r) => [r.project_id, r]));
   const stats = new Map<string, { n: number; sum: number; left: number }>();
@@ -29,15 +33,14 @@ export default async function Dashboard({ searchParams }: { searchParams: Search
     stats.set(t.project_id, s);
   });
 
-  const all = (sites ?? []).map((s) => {
+  const all = sites.map((s) => {
     const r = reportBySite.get(s.id);
     const st = stats.get(s.id);
-    const eng = Array.isArray(s.engineer) ? s.engineer[0] : s.engineer;
     return {
       ...s,
-      engineerName: eng?.full_name ?? "No engineer",
+      engineerName: (s.engineer_id && nameOf.get(s.engineer_id)) || "No engineer",
       sent: !!r,
-      mistri: r ? (r.attendance ?? []).filter((a: { day: string }) => a.day !== "absent").length : 0,
+      mistri: r ? (r.site_attendance ?? []).filter((a: { day: string }) => a.day !== "absent").length : 0,
       pct: st ? Math.round(st.sum / st.n) : 0,
       left: st?.left ?? 0,
     };
@@ -108,13 +111,13 @@ export default async function Dashboard({ searchParams }: { searchParams: Search
           <h2 className="text-base font-bold">New mistri to confirm</h2>
           {(newMistri ?? []).length === 0 && <p className="text-sm text-muted">None right now.</p>}
           {(newMistri ?? []).map((m) => {
-            const adder = Array.isArray(m.adder) ? m.adder[0] : m.adder;
+            const adder = m.added_by ? nameOf.get(m.added_by) : null;
             return (
               <div key={m.id} className="flex items-center gap-3 pt-3 border-t border-line2">
                 <div className="min-w-0">
                   <p className="text-sm font-semibold">{m.name}</p>
                   <p className={`text-xs ${m.phone ? "text-muted" : "text-warn"}`}>
-                    {[m.trade, m.phone ?? "no phone", adder ? `by ${adder.full_name}` : null].filter(Boolean).join(" · ")}
+                    {[m.trade, m.phone ?? "no phone", adder ? `by ${adder}` : null].filter(Boolean).join(" · ")}
                   </p>
                 </div>
                 <form action={confirmMistri} className="ml-auto flex gap-1.5">

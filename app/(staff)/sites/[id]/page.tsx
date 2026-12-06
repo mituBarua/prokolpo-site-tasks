@@ -6,7 +6,8 @@ import { bdToday, fmtDay } from "@/lib/util";
 import StaffShell from "@/components/StaffShell";
 import { Badge, Empty } from "@/components/ui";
 import ReportCard, { loadReports } from "@/components/ReportCard";
-import { removeTask, setSiteActive } from "../../actions";
+import { removeTask } from "../../actions";
+import { getSite } from "@/lib/pms";
 
 const STATUS = {
   todo: { label: "Not started", tone: "plain" },
@@ -21,9 +22,11 @@ export default async function SitePage({ params, searchParams }: { params: Promi
   const sb = await supabaseServer();
   const today = bdToday();
 
-  const { data: site } = await sb.from("projects").select("id, name, is_active, engineer:profiles!projects_engineer_id_fkey(full_name)").eq("id", id).maybeSingle();
+  const site = await getSite(id);
   if (!site) notFound();
-  const eng = Array.isArray(site.engineer) ? site.engineer[0] : site.engineer;
+  const { data: eng } = site.engineer_id
+    ? await sb.from("profiles").select("full_name").eq("id", site.engineer_id).maybeSingle()
+    : { data: null };
 
   const { data: tasks } = await sb.from("tasks").select("id, title, due_date, status, progress")
     .eq("project_id", id).order("status").order("due_date", { ascending: true, nullsFirst: false });
@@ -37,14 +40,9 @@ export default async function SitePage({ params, searchParams }: { params: Promi
         <div className="flex flex-col gap-1">
           <Link href="/dashboard" className="text-[13px] text-brand">← All sites</Link>
           <h1 className="text-[26px] font-bold">{site.name}</h1>
-          <p className="text-sm text-ink2">Engineer: {eng?.full_name ?? "none"} · {avg}% done{site.is_active ? "" : " · finished"}</p>
+          <p className="text-sm text-ink2">Engineer: {eng?.full_name ?? "none"} · {avg}% done{site.site_address ? ` · ${site.site_address}` : ""}</p>
         </div>
         <div className="ml-auto flex gap-2">
-          <form action={setSiteActive}>
-            <input type="hidden" name="project_id" value={id} /><input type="hidden" name="back" value={here} />
-            <input type="hidden" name="active" value={site.is_active ? "0" : "1"} />
-            <button className="btn btn-plain">{site.is_active ? "Mark site finished" : "Reopen site"}</button>
-          </form>
           <Link href={`/assign?site=${id}`} className="btn">+ Assign tasks</Link>
         </div>
       </div>

@@ -3,6 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { fmtTime } from "@/lib/util";
 import { Badge } from "./ui";
 import { addComment, setChecked } from "@/app/(staff)/actions";
+import { labourersByIds, siteNames } from "@/lib/pms";
 
 export type ReportView = {
   id: string;
@@ -24,10 +25,9 @@ const one = <T,>(v: T | T[] | null | undefined): T | undefined => (Array.isArray
 export async function loadReports(sb: SupabaseClient, opts: { date: string; siteId?: string }): Promise<ReportView[]> {
   let q = sb.from("daily_reports").select(`
       id, project_id, submitted_at, checked_at, left_or_problem,
-      project:projects(name),
       engineer:profiles!daily_reports_engineer_id_fkey(full_name),
       checker:profiles!daily_reports_checked_by_fkey(full_name),
-      attendance(day, work, mistri(name)),
+      site_attendance(day, work, labourer_id),
       report_comments(body, created_at, author:profiles!report_comments_author_id_fkey(full_name))`)
     .eq("report_date", opts.date).order("submitted_at");
   if (opts.siteId) q = q.eq("project_id", opts.siteId);
@@ -47,19 +47,23 @@ export async function loadReports(sb: SupabaseClient, opts: { date: string; site
     byProject.set(t.project_id, m);
   });
 
+  const names = await siteNames(reports.map((r) => r.project_id));
+  const labs = await labourersByIds(reports.flatMap((r) => (r.site_attendance ?? []).map((a: { labourer_id: string }) => a.labourer_id)));
+  const labName = new Map(labs.map((l) => [l.id, l.name]));
+
   return reports.map((r) => {
     const progress = [...(byProject.get(r.project_id)?.values() ?? [])];
     return {
       id: r.id,
       projectId: r.project_id,
-      site: one(r.project)?.name ?? "",
+      site: names.get(r.project_id) ?? "",
       engineer: one(r.engineer)?.full_name ?? "",
       submittedAt: r.submitted_at,
       checked: !!r.checked_at,
       checkedBy: one(r.checker)?.full_name ?? null,
       left: r.left_or_problem,
-      mistri: (r.attendance ?? []).map((a: { day: string; work: string | null; mistri: unknown }) => ({
-        name: (one(a.mistri as { name: string } | { name: string }[]))?.name ?? "", day: a.day, work: a.work,
+      mistri: (r.site_attendance ?? []).map((a: { day: string; work: string | null; labourer_id: string }) => ({
+        name: labName.get(a.labourer_id) ?? "", day: a.day, work: a.work,
       })),
       progress,
       comments: (r.report_comments ?? []).map((c: { body: string; created_at: string; author: unknown }) => ({

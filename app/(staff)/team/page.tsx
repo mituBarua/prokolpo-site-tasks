@@ -3,6 +3,7 @@ import { supabaseServer } from "@/lib/supabase/server";
 import StaffShell from "@/components/StaffShell";
 import { Badge } from "@/components/ui";
 import { createPerson, resetPassword, setPersonActive } from "../actions";
+import { listSites } from "@/lib/pms";
 
 const ROLE_LABEL = { admin: "Admin", manager: "Manager", engineer: "Site engineer" } as const;
 
@@ -15,11 +16,11 @@ export default async function TeamPage({ searchParams }: { searchParams: Promise
   const me = await requireAdmin();
   const sp = await searchParams;
   const sb = await supabaseServer();
-  const [{ data: people }, { data: sites }] = await Promise.all([
+  const [{ data: people }, sites] = await Promise.all([
     sb.from("profiles").select("id, full_name, phone, role, active").order("role").order("full_name"),
-    sb.from("projects").select("name, engineer_id").eq("is_active", true),
+    listSites(),
   ]);
-  const siteNames = (id: string) => (sites ?? []).filter((s) => s.engineer_id === id).map((s) => s.name).join(", ");
+  const siteNames = (id: string) => sites.filter((s) => s.engineer_id === id).map((s) => s.name).join(", ");
 
   return (
     <StaffShell me={me} active="/team">
@@ -46,7 +47,7 @@ export default async function TeamPage({ searchParams }: { searchParams: Promise
                 <tr key={p.id} className="border-b border-line2 last:border-0 align-top">
                   <td className="px-4 py-3 font-semibold">{p.full_name}</td>
                   <td className="px-3 py-3 text-ink2">{ROLE_LABEL[p.role as keyof typeof ROLE_LABEL]}</td>
-                  <td className="px-3 py-3 text-ink2">{p.phone}</td>
+                  <td className="px-3 py-3 text-ink2">{p.phone ?? "email login"}</td>
                   <td className="px-3 py-3 text-ink2">{p.role === "engineer" ? siteNames(p.id) || "—" : "All sites"}</td>
                   <td className="px-3 py-3"><Badge tone={p.active ? "ok" : "plain"}>{p.active ? "Active" : "Off"}</Badge></td>
                   <td className="px-3 py-2 text-right">

@@ -5,6 +5,7 @@ import { supabaseServer } from "@/lib/supabase/server";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { requireAdmin, requireStaff } from "@/lib/auth";
 import { phoneDigits, phoneToLogin } from "@/lib/util";
+import { addLabourerToSite, findLabourerByPhone, getSite } from "@/lib/pms";
 
 const back = (form: FormData, fallback: string) => String(form.get("back") || fallback);
 const withMsg = (url: string, key: string, msg: string) => `${url}${url.includes("?") ? "&" : "?"}${key}=${encodeURIComponent(msg)}`;
@@ -39,52 +40,74 @@ export async function addComment(form: FormData) {
   redirect(back(form, "/reports"));
 }
 
-// ---------- mistri ----------
+// ---------- mistri (PMS labourers) ----------
 export async function confirmMistri(form: FormData) {
   await requireStaff();
-  const sb = await supabaseServer();
-  await sb.from("mistri").update({ verified: true }).eq("id", String(form.get("mistri_id")));
+  await supabaseAdmin().from("labourers").update({ verified: true }).eq("id", String(form.get("mistri_id")));
   revalidatePath("/", "layout");
   redirect(back(form, "/dashboard"));
 }
 
 export async function saveMistri(form: FormData) {
-  await requireStaff();
-  const sb = await supabaseServer();
+  const me = await requireStaff();
+  const admin = supabaseAdmin();
   const id = String(form.get("mistri_id") ?? "");
+  const url = back(form, "/mistri");
   const row = {
     name: String(form.get("name") ?? "").trim(),
     phone: phoneDigits(String(form.get("phone") ?? "")) || null,
     trade: String(form.get("trade") ?? "").trim() || null,
-    current_project_id: String(form.get("current_project_id") ?? "") || null,
-    is_active: form.get("is_active") === "on",
+    active: form.get("is_active") === "on",
     verified: true,
   };
-  const url = back(form, "/mistri");
   if (!row.name) redirect(withMsg(url, "error", "Name is required."));
-  const { error } = id ? await sb.from("mistri").update(row).eq("id", id) : await sb.from("mistri").insert(row);
-  if (error) redirect(withMsg(url, "error", error.code === "23505" ? "Another mistri already has this phone number." : "Could not save."));
+  if (row.phone) {
+    const dup = await findLabourerByPhone(row.phone);
+    if (dup && dup.id !== id) redirect(withMsg(url, "error", `${dup.name} already has this phone number.`));
+  }
+  let labourerId = id;
+  if (id) {
+    const { error } = await admin.from("labourers").update(row).eq("id", id);
+    if (error) redirect(withMsg(url, "error", "Could not save."));
+  } else {
+    const { data, error } = await admin.from("labourers").insert({ ...row, added_by: me.id }).select("id").single();
+    if (error || !data) redirect(withMsg(url, "error", "Could not save."));
+    labourerId = data.id;
+  }
+  // Which site they work at now: one active site in this app; PMS keeps the history.
+  const siteId = String(form.get("current_project_id") ?? "");
+  const { data: links } = await admin.from("project_labourers").select("id, project_id").eq("labourer_id", labourerId).eq("active", true);
+  for (const l of links ?? []) {
+    if (l.project_id !== siteId) await admin.from("project_labourers").update({ active: false }).eq("id", l.id);
+  }
+  if (siteId) await addLabourerToSite(labourerId, siteId);
   revalidatePath("/", "layout");
-  redirect(withMsg(url, "msg", "Saved."));
+  redirect(withMsg(id ? url : `/mistri?m=${labourerId}`, "msg", "Saved."));
 }
 
 // ---------- tasks & sites ----------
 export async function assignTasks(form: FormData) {
   const me = await requireStaff();
   const sb = await supabaseServer();
+  const admin = supabaseAdmin();
   const mode = String(form.get("mode"));
   const engineerId = String(form.get("engineer_id") ?? "") || null;
   let projectId = String(form.get("project_id") ?? "");
 
   if (mode === "new") {
     const name = String(form.get("site_name") ?? "").trim();
-    if (!name || !engineerId) redirect(withMsg("/assign", "error", "New site needs a name and a site engineer."));
-    const { data, error } = await sb.from("projects").insert({ name, engineer_id: engineerId }).select("id").single();
+    const clientName = String(form.get("client_name") ?? "").trim();
+    if (!name || !clientName || !engineerId) redirect(withMsg("/assign", "error", "New site needs a site name, client name and a site engineer."));
+    // A PMS project always belongs to a client. Contract amount etc. are filled in the PMS.
+    const { data: client, error: cErr } = await admin.from("clients").insert({ name: clientName }).select("id").single();
+    if (cErr || !client) redirect(withMsg("/assign", "error", "Could not create the client."));
+    const { data, error } = await admin.from("projects")
+      .insert({ name, client_id: client.id, status: "ongoing", engineer_id: engineerId }).select("id").single();
     if (error || !data) redirect(withMsg("/assign", "error", "Could not create the site."));
     projectId = data.id;
   } else {
-    if (!projectId) redirect(withMsg("/assign", "error", "Choose a site."));
-    if (engineerId) await sb.from("projects").update({ engineer_id: engineerId }).eq("id", projectId);
+    if (!projectId || !(await getSite(projectId))) redirect(withMsg("/assign", "error", "Choose a site."));
+    if (engineerId) await admin.from("projects").update({ engineer_id: engineerId }).eq("id", projectId);
   }
 
   const titles = form.getAll("title").map((t) => String(t).trim());
@@ -104,14 +127,6 @@ export async function removeTask(form: FormData) {
   await requireStaff();
   const sb = await supabaseServer();
   await sb.from("tasks").delete().eq("id", String(form.get("task_id")));
-  revalidatePath("/", "layout");
-  redirect(back(form, "/dashboard"));
-}
-
-export async function setSiteActive(form: FormData) {
-  await requireStaff();
-  const sb = await supabaseServer();
-  await sb.from("projects").update({ is_active: form.get("active") === "1" }).eq("id", String(form.get("project_id")));
   revalidatePath("/", "layout");
   redirect(back(form, "/dashboard"));
 }

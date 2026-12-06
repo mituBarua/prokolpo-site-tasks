@@ -37,9 +37,15 @@ export default function AssignForm({ sites, engineers, initialSite }: { sites: S
             </select>
           </label>
         ) : (
-          <label className="label">Site name
-            <input name="site_name" required placeholder="e.g. Khulshi flat — client name" className="input font-normal" />
-          </label>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <label className="label">Site name
+              <input name="site_name" required placeholder="e.g. Khulshi flat" className="input font-normal" />
+            </label>
+            <label className="label">Client name
+              <input name="client_name" required placeholder="Client's name" className="input font-normal" />
+            </label>
+            <p className="text-[13px] text-muted sm:col-span-2">This also creates the project in the PMS. Fill in the contract amount there.</p>
+          </div>
         )}
 
         {mode === "old" && site && !showEngSelect && (

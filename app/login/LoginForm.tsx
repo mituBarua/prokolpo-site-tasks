@@ -7,7 +7,7 @@ export default function LoginForm() {
   return (
     <form action={action} className="flex flex-col gap-4">
       <label className="label">Phone number
-        <input name="phone" type="tel" inputMode="numeric" autoComplete="username" placeholder="01XXXXXXXXX" className="input" required />
+        <input name="phone" type="text" inputMode="tel" autoComplete="username" placeholder="01XXXXXXXXX" className="input" required />
       </label>
       <label className="label">Password
         <input name="password" type="password" autoComplete="current-password" className="input" required />

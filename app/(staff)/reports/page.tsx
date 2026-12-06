@@ -6,6 +6,7 @@ import StaffShell from "@/components/StaffShell";
 import { Chip, Empty } from "@/components/ui";
 import ReportCard, { loadReports } from "@/components/ReportCard";
 import { checkAll } from "../actions";
+import { getSite, listSites } from "@/lib/pms";
 
 type Search = Promise<{ d?: string; f?: string; site?: string }>;
 
@@ -18,11 +19,10 @@ export default async function ReportsPage({ searchParams }: { searchParams: Sear
   const f = sp.f ?? "all";
 
   const all = await loadReports(sb, { date: d, siteId: sp.site });
-  const { data: sites } = sp.site
-    ? await sb.from("projects").select("id, name").eq("id", sp.site)
-    : await sb.from("projects").select("id, name").eq("is_active", true).order("name");
+  const one = sp.site ? await getSite(sp.site) : null;
+  const sites = sp.site ? (one ? [one] : []) : await listSites();
   const sentIds = new Set(all.map((r) => r.projectId));
-  const missing = (sites ?? []).filter((s) => !sentIds.has(s.id));
+  const missing = sites.filter((s) => !sentIds.has(s.id));
   const shown = all.filter((r) => f === "all" || (f === "unchecked" ? !r.checked : r.hasProblem));
   const unchecked = all.filter((r) => !r.checked);
 
@@ -37,7 +37,7 @@ export default async function ReportsPage({ searchParams }: { searchParams: Sear
   return (
     <StaffShell me={me} active="/reports">
       <div className="flex flex-wrap items-center gap-4">
-        <h1 className="text-[26px] font-bold">{sp.site && sites?.[0] ? `Reports · ${sites[0].name}` : "All reports"}</h1>
+        <h1 className="text-[26px] font-bold">{sp.site && sites[0] ? `Reports · ${sites[0].name}` : "All reports"}</h1>
         <div className="flex items-center bg-white border border-field rounded-xl">
           <Link href={url({ d: addDays(d, -1) })} aria-label="Previous day" className="w-11 h-11 grid place-items-center text-lg">‹</Link>
           <span className="px-2 font-semibold">{d === today ? "Today · " : ""}{fmtDay(d)}</span>

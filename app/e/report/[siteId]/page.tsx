@@ -6,6 +6,7 @@ import { bdToday, fmtDay } from "@/lib/util";
 import { Empty } from "@/components/ui";
 import EngineerNav from "@/components/EngineerNav";
 import { addMistri, sendReport } from "../../actions";
+import { getSite, labourersByIds, listLabourers, siteLabourers } from "@/lib/pms";
 
 type Search = Promise<{ add?: string | string[]; error?: string }>;
 type Mistri = { id: string; name: string; trade: string | null };
@@ -23,8 +24,8 @@ export default async function ReportPage({ params, searchParams }: { params: Pro
   const sb = await supabaseServer();
   const today = bdToday();
 
-  const { data: site } = await sb.from("projects").select("id, name").eq("id", siteId).eq("engineer_id", me.id).maybeSingle();
-  if (!site) notFound();
+  const site = await getSite(siteId);
+  if (!site || site.engineer_id !== me.id) notFound();
 
   const { data: report } = await sb.from("daily_reports").select("id, left_or_problem, checked_at")
     .eq("project_id", siteId).eq("report_date", today).maybeSingle();
@@ -40,21 +41,19 @@ export default async function ReportPage({ params, searchParams }: { params: Pro
   (ups ?? []).forEach((u) => lastUp.set(u.task_id, u));
 
   // Mistri: this site's mistri + anyone already on today's report + anyone added just now
-  const { data: siteMistri } = await sb.from("mistri").select("id, name, trade").eq("current_project_id", siteId).eq("is_active", true).order("name");
+  const siteMistri = await siteLabourers(siteId);
   const { data: att } = report
-    ? await sb.from("attendance").select("mistri_id, day, work, mistri:mistri(id, name, trade)").eq("report_id", report.id)
-    : { data: [] as { mistri_id: string; day: string; work: string | null; mistri: Mistri | Mistri[] | null }[] };
+    ? await sb.from("site_attendance").select("labourer_id, day, work").eq("report_id", report.id)
+    : { data: [] as { labourer_id: string; day: string; work: string | null }[] };
   const added = ([] as string[]).concat(sp.add ?? []);
-  const { data: addedMistri } = added.length ? await sb.from("mistri").select("id, name, trade").in("id", added) : { data: [] as Mistri[] };
+  const extra = await labourersByIds([...(att ?? []).map((a) => a.labourer_id), ...added]);
 
   const list = new Map<string, Mistri>();
-  (siteMistri ?? []).forEach((m) => list.set(m.id, m));
-  (att ?? []).forEach((a) => { const m = Array.isArray(a.mistri) ? a.mistri[0] : a.mistri; if (m) list.set(m.id, m); });
-  (addedMistri ?? []).forEach((m) => list.set(m.id, m));
-  const prev = new Map((att ?? []).map((a) => [a.mistri_id, a]));
+  siteMistri.forEach((m) => list.set(m.id, m));
+  extra.forEach((m) => list.set(m.id, m));
+  const prev = new Map((att ?? []).map((a) => [a.labourer_id, a]));
 
-  const { data: allMistri } = await sb.from("mistri").select("id, name, trade").eq("is_active", true).order("name");
-  const others = (allMistri ?? []).filter((m) => !list.has(m.id));
+  const others = (await listLabourers()).filter((m) => !list.has(m.id));
   const locked = !!report?.checked_at;
   const addQuery = (id: string) => [...added, id].map((a) => `add=${a}`).join("&");
 
@@ -128,7 +127,7 @@ export default async function ReportPage({ params, searchParams }: { params: Pro
               const p = prev.get(m.id);
               return (
                 <fieldset key={m.id} disabled={locked} className="flex flex-col gap-2 pt-3 border-t border-line2">
-                  <input type="hidden" name="mistri_id" value={m.id} />
+                  <input type="hidden" name="labourer_id" value={m.id} />
                   <legend className="sr-only">{m.name}</legend>
                   <p className="text-[15px] font-semibold">{m.name} <span className="text-xs font-normal text-muted">{m.trade}</span></p>
                   <div className="grid grid-cols-3 gap-1.5">

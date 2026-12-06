@@ -6,9 +6,10 @@ import StaffShell from "@/components/StaffShell";
 import { Badge, Empty } from "@/components/ui";
 import PrintButton from "@/components/PrintButton";
 import { saveMistri } from "../actions";
+import { labourerSiteIds, labourersByIds, listLabourers, listSites, siteNames } from "@/lib/pms";
 
 type Search = Promise<{ w?: string; q?: string; m?: string; msg?: string; error?: string; new?: string }>;
-type Row = { mistri_id: string; name: string; trade: string | null; days_worked: number; sites: string[] | null; all_checked: boolean };
+type Row = { labourer_id: string; name: string; trade: string | null; days_worked: number; sites: string[] | null; all_checked: boolean };
 
 export default async function MistriLog({ searchParams }: { searchParams: Search }) {
   const me = await requireStaff();
@@ -23,22 +24,23 @@ export default async function MistriLog({ searchParams }: { searchParams: Search
   const q = (sp.q ?? "").toLowerCase();
   const rows = ((data ?? []) as Row[]).filter((r) => !q || r.name.toLowerCase().includes(q));
 
-  const { data: allMistri } = sp.q
-    ? await sb.from("mistri").select("id, name, phone, trade").or(`name.ilike.%${sp.q.replace(/[%,()]/g, "")}%,phone.ilike.%${sp.q.replace(/\D/g, "") || "-"}%`).limit(20)
-    : { data: [] };
+  const digits = (sp.q ?? "").replace(/\D/g, "");
+  const allMistri = sp.q
+    ? (await listLabourers()).filter((m) => m.name.toLowerCase().includes(q) || (digits && (m.phone ?? "").includes(digits))).slice(0, 20)
+    : [];
 
-  const selected = sp.m
-    ? (await sb.from("mistri").select("id, name, phone, trade, current_project_id, is_active, verified").eq("id", sp.m).maybeSingle()).data
-    : null;
+  const selected = sp.m ? (await labourersByIds([sp.m]))[0] ?? null : null;
+  const selectedSite = selected ? (await labourerSiteIds(selected.id))[0] ?? "" : "";
   const { data: days } = selected
-    ? await sb.from("attendance")
-        .select("day, work, report:daily_reports!inner(report_date, project:projects(name), engineer:profiles!daily_reports_engineer_id_fkey(full_name))")
-        .eq("mistri_id", selected.id).gte("report.report_date", from).lte("report.report_date", to)
+    ? await sb.from("site_attendance")
+        .select("day, work, report:daily_reports!inner(report_date, project_id, engineer:profiles!daily_reports_engineer_id_fkey(full_name))")
+        .eq("labourer_id", selected.id).gte("report.report_date", from).lte("report.report_date", to)
     : { data: [] };
-  const { data: sites } = selected || sp.new ? await sb.from("projects").select("id, name").eq("is_active", true).order("name") : { data: [] };
+  const sites = selected || sp.new ? await listSites() : [];
   const one = <T,>(v: T | T[] | null | undefined) => (Array.isArray(v) ? v[0] : v ?? undefined);
+  const dayNames = await siteNames((days ?? []).map((a) => one(a.report)?.project_id ?? "").filter(Boolean));
   const dayRows = (days ?? [])
-    .map((a) => { const r = one(a.report); return { date: r?.report_date ?? "", site: one(r?.project)?.name ?? "", eng: one(r?.engineer)?.full_name ?? "", day: a.day, work: a.work }; })
+    .map((a) => { const r = one(a.report); return { date: r?.report_date ?? "", site: dayNames.get(r?.project_id ?? "") ?? "", eng: one(r?.engineer)?.full_name ?? "", day: a.day, work: a.work }; })
     .sort((a, b) => b.date.localeCompare(a.date));
 
   const link = (o: { w?: string; m?: string | null }) => {
@@ -79,7 +81,7 @@ export default async function MistriLog({ searchParams }: { searchParams: Search
 
       {sp.q && (allMistri ?? []).length > 0 && (
         <div className="flex flex-wrap gap-1.5 print:hidden">
-          {(allMistri ?? []).map((m) => (
+          {allMistri.map((m) => (
             <Link key={m.id} href={link({ m: m.id })} className="min-h-11 inline-flex items-center px-3 rounded-full border border-field bg-white text-[13px]">{m.name}{m.trade ? ` (${m.trade})` : ""}{m.phone ? ` · ${m.phone}` : ""}</Link>
           ))}
         </div>
@@ -97,8 +99,8 @@ export default async function MistriLog({ searchParams }: { searchParams: Search
             </tr></thead>
             <tbody>
               {rows.map((r) => (
-                <tr key={r.mistri_id} className={`border-b border-line2 last:border-0 ${sp.m === r.mistri_id ? "bg-brand-tint" : ""}`}>
-                  <td className="px-4 py-3"><Link href={link({ m: r.mistri_id })} className="font-semibold text-ink hover:text-brand">{r.name}</Link> <span className="text-muted">· {r.trade ?? "—"}</span></td>
+                <tr key={r.labourer_id} className={`border-b border-line2 last:border-0 ${sp.m === r.labourer_id ? "bg-brand-tint" : ""}`}>
+                  <td className="px-4 py-3"><Link href={link({ m: r.labourer_id })} className="font-semibold text-ink hover:text-brand">{r.name}</Link> <span className="text-muted">· {r.trade ?? "—"}</span></td>
                   <td className="px-3 py-3 font-bold">{Number(r.days_worked)}</td>
                   <td className="px-3 py-3 text-ink2">{(r.sites ?? []).join(", ")}</td>
                   <td className="px-4 py-3"><Badge tone={r.all_checked ? "ok" : "warn"}>{r.all_checked ? "Yes" : "Not yet"}</Badge></td>
@@ -151,13 +153,13 @@ export default async function MistriLog({ searchParams }: { searchParams: Search
             <label className="label">Phone<input name="phone" type="tel" defaultValue={selected?.phone ?? ""} className="input font-normal" /></label>
             <label className="label">Type<input name="trade" defaultValue={selected?.trade ?? ""} placeholder="kath, rong, tiles, helper…" className="input font-normal" /></label>
             <label className="label">Working at site
-              <select name="current_project_id" defaultValue={selected?.current_project_id ?? ""} className="input font-normal">
+              <select name="current_project_id" defaultValue={selectedSite} className="input font-normal">
                 <option value="">— none —</option>
-                {(sites ?? []).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+                {sites.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
               </select>
             </label>
             <label className="flex items-center gap-2 text-sm font-semibold sm:col-span-2">
-              <input type="checkbox" name="is_active" defaultChecked={selected ? selected.is_active : true} className="w-5 h-5 accent-brand" /> Still working with us
+              <input type="checkbox" name="is_active" defaultChecked className="w-5 h-5 accent-brand" /> Still working with us
             </label>
             <button className="btn sm:col-span-2">Save</button>
           </form>
