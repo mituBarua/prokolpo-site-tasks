@@ -4,8 +4,7 @@ import { revalidatePath } from "next/cache";
 import { supabaseServer } from "@/lib/supabase/server";
 import { requireEngineer } from "@/lib/auth";
 import { bdToday, phoneDigits } from "@/lib/util";
-import { supabaseAdmin } from "@/lib/supabase/admin";
-import { addLabourerToSite, findLabourerByPhone, getSite } from "@/lib/pms";
+import { findLabourerByPhone, getSite } from "@/lib/pms";
 
 export async function saveTaskUpdate(form: FormData) {
   const me = await requireEngineer();
@@ -37,13 +36,11 @@ export async function addMistri(form: FormData) {
       redirect(`${back}?add=${existing.id}&error=${encodeURIComponent(`This mistri is already in the list: ${existing.name}${existing.trade ? ` (${existing.trade})` : ""}. Added to today.`)}`);
     }
   }
-  // New mistri go into the PMS labourers list, marked unverified until the office confirms.
-  const { data, error } = await supabaseAdmin().from("labourers")
-    .insert({ name, phone, trade, verified: false, added_by: me.id, active: true })
-    .select("id").single();
+  // New mistri go into the PMS labourers list, unverified until the office confirms.
+  const sb = await supabaseServer();
+  const { data, error } = await sb.rpc("st_add_labourer", { p_name: name, p_phone: phone ?? "", p_trade: trade ?? "", p_project: siteId });
   if (error || !data) redirect(`${back}?error=${encodeURIComponent("Could not add mistri. Try again.")}`);
-  await addLabourerToSite(data.id, siteId);
-  redirect(`${back}?add=${data.id}`);
+  redirect(`${back}?add=${data}`);
 }
 
 export async function sendReport(form: FormData) {

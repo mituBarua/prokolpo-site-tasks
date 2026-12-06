@@ -1,12 +1,13 @@
 import { createServerClient } from "@supabase/ssr";
+import { SUPABASE_URL, SUPABASE_ANON_KEY } from "@/lib/config";
 import { NextResponse, type NextRequest } from "next/server";
 
 // Keeps the login session fresh and sends logged-out visitors to /login.
 export async function middleware(request: NextRequest) {
   let response = NextResponse.next({ request });
   const sb = createServerClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+    SUPABASE_URL,
+    SUPABASE_ANON_KEY,
     {
       cookies: {
         getAll: () => request.cookies.getAll(),

@@ -16,6 +16,5 @@ Engineers log in with phone + password. The phone is stored in Supabase Auth as
 
 ## Setup
 1. Run `supabase/migrations/*.sql` on the Supabase project (same project as PMS).
-2. Create the first admin in Supabase Auth (`01XXXXXXXXX@prokolpo.app` + password) and insert
-   their row in `profiles` with role `admin`.
-3. Set env vars (see `.env.example`) and deploy (Vercel).
+2. Admins are rows in `profiles` (role admin); others are created from the Team page via the `admin-users` edge function.
+3. Deploy (Vercel). Supabase URL and publishable key are in lib/config.ts; env vars can override them.

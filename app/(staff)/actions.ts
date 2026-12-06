@@ -2,10 +2,9 @@
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { supabaseServer } from "@/lib/supabase/server";
-import { supabaseAdmin } from "@/lib/supabase/admin";
 import { requireAdmin, requireStaff } from "@/lib/auth";
-import { phoneDigits, phoneToLogin } from "@/lib/util";
-import { addLabourerToSite, findLabourerByPhone, getSite } from "@/lib/pms";
+import { phoneDigits } from "@/lib/util";
+import { findLabourerByPhone, getSite } from "@/lib/pms";
 
 const back = (form: FormData, fallback: string) => String(form.get("back") || fallback);
 const withMsg = (url: string, key: string, msg: string) => `${url}${url.includes("?") ? "&" : "?"}${key}=${encodeURIComponent(msg)}`;
@@ -43,44 +42,37 @@ export async function addComment(form: FormData) {
 // ---------- mistri (PMS labourers) ----------
 export async function confirmMistri(form: FormData) {
   await requireStaff();
-  await supabaseAdmin().from("labourers").update({ verified: true }).eq("id", String(form.get("mistri_id")));
+  const sb = await supabaseServer();
+  await sb.rpc("st_confirm_labourer", { p_id: String(form.get("mistri_id")) });
   revalidatePath("/", "layout");
   redirect(back(form, "/dashboard"));
 }
 
 export async function saveMistri(form: FormData) {
-  const me = await requireStaff();
-  const admin = supabaseAdmin();
+  await requireStaff();
+  const sb = await supabaseServer();
   const id = String(form.get("mistri_id") ?? "");
   const url = back(form, "/mistri");
-  const row = {
-    name: String(form.get("name") ?? "").trim(),
-    phone: phoneDigits(String(form.get("phone") ?? "")) || null,
-    trade: String(form.get("trade") ?? "").trim() || null,
-    active: form.get("is_active") === "on",
-    verified: true,
-  };
-  if (!row.name) redirect(withMsg(url, "error", "Name is required."));
-  if (row.phone) {
-    const dup = await findLabourerByPhone(row.phone);
+  const name = String(form.get("name") ?? "").trim();
+  const phone = phoneDigits(String(form.get("phone") ?? ""));
+  const trade = String(form.get("trade") ?? "").trim();
+  const siteId = String(form.get("current_project_id") ?? "") || null;
+  if (!name) redirect(withMsg(url, "error", "Name is required."));
+  if (phone) {
+    const dup = await findLabourerByPhone(phone);
     if (dup && dup.id !== id) redirect(withMsg(url, "error", `${dup.name} already has this phone number.`));
   }
   let labourerId = id;
   if (id) {
-    const { error } = await admin.from("labourers").update(row).eq("id", id);
+    const { error } = await sb.rpc("st_save_labourer", {
+      p_id: id, p_name: name, p_phone: phone, p_trade: trade, p_active: form.get("is_active") === "on", p_project: siteId,
+    });
     if (error) redirect(withMsg(url, "error", "Could not save."));
   } else {
-    const { data, error } = await admin.from("labourers").insert({ ...row, added_by: me.id }).select("id").single();
+    const { data, error } = await sb.rpc("st_add_labourer", { p_name: name, p_phone: phone, p_trade: trade, p_project: siteId });
     if (error || !data) redirect(withMsg(url, "error", "Could not save."));
-    labourerId = data.id;
+    labourerId = data as string;
   }
-  // Which site they work at now: one active site in this app; PMS keeps the history.
-  const siteId = String(form.get("current_project_id") ?? "");
-  const { data: links } = await admin.from("project_labourers").select("id, project_id").eq("labourer_id", labourerId).eq("active", true);
-  for (const l of links ?? []) {
-    if (l.project_id !== siteId) await admin.from("project_labourers").update({ active: false }).eq("id", l.id);
-  }
-  if (siteId) await addLabourerToSite(labourerId, siteId);
   revalidatePath("/", "layout");
   redirect(withMsg(id ? url : `/mistri?m=${labourerId}`, "msg", "Saved."));
 }
@@ -89,7 +81,6 @@ export async function saveMistri(form: FormData) {
 export async function assignTasks(form: FormData) {
   const me = await requireStaff();
   const sb = await supabaseServer();
-  const admin = supabaseAdmin();
   const mode = String(form.get("mode"));
   const engineerId = String(form.get("engineer_id") ?? "") || null;
   let projectId = String(form.get("project_id") ?? "");
@@ -98,16 +89,12 @@ export async function assignTasks(form: FormData) {
     const name = String(form.get("site_name") ?? "").trim();
     const clientName = String(form.get("client_name") ?? "").trim();
     if (!name || !clientName || !engineerId) redirect(withMsg("/assign", "error", "New site needs a site name, client name and a site engineer."));
-    // A PMS project always belongs to a client. Contract amount etc. are filled in the PMS.
-    const { data: client, error: cErr } = await admin.from("clients").insert({ name: clientName }).select("id").single();
-    if (cErr || !client) redirect(withMsg("/assign", "error", "Could not create the client."));
-    const { data, error } = await admin.from("projects")
-      .insert({ name, client_id: client.id, status: "ongoing", engineer_id: engineerId }).select("id").single();
+    const { data, error } = await sb.rpc("st_create_site", { p_name: name, p_client: clientName, p_engineer: engineerId });
     if (error || !data) redirect(withMsg("/assign", "error", "Could not create the site."));
-    projectId = data.id;
+    projectId = data as string;
   } else {
     if (!projectId || !(await getSite(projectId))) redirect(withMsg("/assign", "error", "Choose a site."));
-    if (engineerId) await admin.from("projects").update({ engineer_id: engineerId }).eq("id", projectId);
+    if (engineerId) await sb.rpc("st_set_site_engineer", { p_project: projectId, p_engineer: engineerId });
   }
 
   const titles = form.getAll("title").map((t) => String(t).trim());
@@ -132,6 +119,26 @@ export async function removeTask(form: FormData) {
 }
 
 // ---------- team (admins only) ----------
+// Logins are created by the `admin-users` edge function, which holds the Supabase
+// service key on Supabase's side. It checks again that the caller is an admin.
+async function adminUsers(body: Record<string, unknown>): Promise<string | null> {
+  const sb = await supabaseServer();
+  const { data: { session } } = await sb.auth.getSession();
+  const { data, error } = await sb.functions.invoke("admin-users", {
+    body,
+    headers: { Authorization: `Bearer ${session?.access_token ?? ""}` },
+  });
+  if (error) {
+    try {
+      const j = await (error as { context?: Response }).context?.json();
+      return j?.error ?? "Something went wrong.";
+    } catch {
+      return "Something went wrong.";
+    }
+  }
+  return (data as { error?: string })?.error ?? null;
+}
+
 export async function createPerson(form: FormData) {
   await requireAdmin();
   const full_name = String(form.get("full_name") ?? "").trim();
@@ -141,35 +148,26 @@ export async function createPerson(form: FormData) {
   if (!full_name || phone.length < 10 || password.length < 6 || !["engineer", "manager", "admin"].includes(role)) {
     redirect(withMsg("/team", "error", "Name, an 11-digit phone and a password of at least 6 characters are needed."));
   }
-  const admin = supabaseAdmin();
-  const { data, error } = await admin.auth.admin.createUser({ email: phoneToLogin(phone), password, email_confirm: true });
-  if (error || !data.user) redirect(withMsg("/team", "error", error?.message.includes("already") ? "This phone number already has a login." : "Could not create the login."));
-  const { error: pErr } = await admin.from("profiles").insert({ id: data.user.id, full_name, phone, role });
-  if (pErr) {
-    await admin.auth.admin.deleteUser(data.user.id);
-    redirect(withMsg("/team", "error", "Could not save the person."));
-  }
+  const err = await adminUsers({ action: "create", full_name, phone, role, password });
+  if (err) redirect(withMsg("/team", "error", err));
   revalidatePath("/team");
   redirect(withMsg("/team", "msg", `Login created for ${full_name}. Give them their phone number (${phone}) and the password you set.`));
 }
 
 export async function resetPassword(form: FormData) {
   await requireAdmin();
-  const id = String(form.get("user_id"));
   const password = String(form.get("password") ?? "");
   if (password.length < 6) redirect(withMsg("/team", "error", "Password must be at least 6 characters."));
-  const { error } = await supabaseAdmin().auth.admin.updateUserById(id, { password });
-  redirect(withMsg("/team", error ? "error" : "msg", error ? "Could not reset the password." : "Password changed. Give the new password to them."));
+  const err = await adminUsers({ action: "reset_password", user_id: String(form.get("user_id")), password });
+  redirect(withMsg("/team", err ? "error" : "msg", err ?? "Password changed. Give the new password to them."));
 }
 
 export async function setPersonActive(form: FormData) {
   const me = await requireAdmin();
   const id = String(form.get("user_id"));
-  const active = form.get("active") === "1";
   if (id === me.id) redirect(withMsg("/team", "error", "You can't turn off your own access."));
-  const admin = supabaseAdmin();
-  await admin.auth.admin.updateUserById(id, { ban_duration: active ? "none" : "876000h" });
-  await admin.from("profiles").update({ active }).eq("id", id);
+  const err = await adminUsers({ action: "set_active", user_id: id, active: form.get("active") === "1" });
+  if (err) redirect(withMsg("/team", "error", err));
   revalidatePath("/team");
   redirect("/team");
 }

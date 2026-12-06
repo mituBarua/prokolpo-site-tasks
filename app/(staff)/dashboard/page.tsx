@@ -5,8 +5,7 @@ import { bdToday, fmtDay } from "@/lib/util";
 import StaffShell from "@/components/StaffShell";
 import { Badge, Chip, Empty } from "@/components/ui";
 import { confirmMistri } from "../actions";
-import { listSites } from "@/lib/pms";
-import { supabaseAdmin } from "@/lib/supabase/admin";
+import { listSites, unverifiedLabourers } from "@/lib/pms";
 
 type Search = Promise<{ f?: string; q?: string }>;
 
@@ -20,7 +19,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Search
     listSites(),
     sb.from("daily_reports").select("id, project_id, site_attendance(day)").eq("report_date", today),
     sb.from("tasks").select("project_id, status, progress"),
-    supabaseAdmin().from("labourers").select("id, name, phone, trade, added_by").eq("verified", false).eq("active", true).is("voided_at", null),
+    unverifiedLabourers().then((data) => ({ data })),
     sb.from("profiles").select("id, full_name"),
   ]);
   const nameOf = new Map((people ?? []).map((p) => [p.id, p.full_name]));
