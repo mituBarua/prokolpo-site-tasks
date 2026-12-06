@@ -1,0 +1,45 @@
+@import "tailwindcss";
+@import "@fontsource-variable/manrope";
+
+@theme {
+  --font-sans: "Manrope Variable", system-ui, sans-serif;
+  --color-brand: #9E1F64;
+  --color-brand-dark: #7A174D;
+  --color-brand-soft: #F7E4EE;
+  --color-brand-tint: #FBF0F5;
+  --color-paper: #F7F2EB;
+  --color-ink: #1F1712;
+  --color-ink2: #4E4237;
+  --color-muted: #6E6052;
+  --color-line: #E6DDD2;
+  --color-line2: #EFE8DF;
+  --color-field: #D3C8BA;
+  --color-ok: #3F4C36;
+  --color-ok-bg: #E8EDE1;
+  --color-warn: #8E3F22;
+  --color-warn-bg: #F8E6DC;
+  --color-warn-line: #E9C3AE;
+  --color-half: #6E4F12;
+  --color-half-bg: #F6EBD3;
+  --color-wordmark: #3E2A1F;
+}
+
+body { background: var(--color-paper); color: var(--color-ink); }
+
+.input {
+  width: 100%; box-sizing: border-box; font: inherit; font-size: 15px;
+  padding: 12px; border: 1px solid var(--color-field); border-radius: 10px; background: #fff;
+}
+.input:focus { outline: 2px solid var(--color-brand); outline-offset: 1px; }
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  min-height: 44px; padding: 0 16px; border-radius: 10px; font-weight: 700; font-size: 14px;
+  background: var(--color-brand); color: #fff; border: 1px solid var(--color-brand); cursor: pointer;
+}
+.btn:hover { background: var(--color-brand-dark); }
+.btn-outline { background: #fff; color: var(--color-brand); }
+.btn-outline:hover { background: var(--color-brand-tint); }
+.btn-plain { background: #fff; color: var(--color-ink); border-color: var(--color-field); }
+.btn-plain:hover { background: var(--color-line2); }
+.card { background: #fff; border: 1px solid var(--color-line); border-radius: 12px; }
+.label { display: flex; flex-direction: column; gap: 6px; font-size: 14px; font-weight: 600; }
