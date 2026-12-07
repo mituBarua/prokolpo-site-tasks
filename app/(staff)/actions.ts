@@ -5,6 +5,7 @@ import { supabaseServer } from "@/lib/supabase/server";
 import { requireAdmin, requireStaff } from "@/lib/auth";
 import { phoneDigits } from "@/lib/util";
 import { findLabourerByPhone, getSite } from "@/lib/pms";
+import { invokePush } from "@/app/push/actions";
 
 const back = (form: FormData, fallback: string) => String(form.get("back") || fallback);
 const withMsg = (url: string, key: string, msg: string) => `${url}${url.includes("?") ? "&" : "?"}${key}=${encodeURIComponent(msg)}`;
@@ -33,7 +34,8 @@ export async function addComment(form: FormData) {
   const body = String(form.get("body") ?? "").trim();
   if (body) {
     const sb = await supabaseServer();
-    await sb.from("report_comments").insert({ report_id: String(form.get("report_id")), author_id: me.id, body });
+    const { error } = await sb.from("report_comments").insert({ report_id: String(form.get("report_id")), author_id: me.id, body });
+    if (!error) await invokePush({ action: "comment", report_id: String(form.get("report_id")), body });
   }
   revalidatePath("/", "layout");
   redirect(back(form, "/reports"));
@@ -105,6 +107,7 @@ export async function assignTasks(form: FormData) {
   if (rows.length) {
     const { error } = await sb.from("tasks").insert(rows);
     if (error) redirect(withMsg("/assign", "error", "Could not save the tasks."));
+    await invokePush({ action: "tasks_assigned", project_id: projectId, titles: rows.map((r) => r.title) });
   }
   revalidatePath("/", "layout");
   redirect(`/sites/${projectId}?msg=${encodeURIComponent(`${rows.length} task${rows.length === 1 ? "" : "s"} assigned.`)}`);
@@ -145,8 +148,8 @@ export async function createPerson(form: FormData) {
   const phone = phoneDigits(String(form.get("phone") ?? ""));
   const role = String(form.get("role") ?? "engineer");
   const password = String(form.get("password") ?? "");
-  if (!full_name || phone.length < 10 || password.length < 6 || !["engineer", "manager", "admin"].includes(role)) {
-    redirect(withMsg("/team", "error", "Name, an 11-digit phone and a password of at least 6 characters are needed."));
+  if (!full_name || phone.length < 10 || password.length < 8 || !["engineer", "manager", "admin"].includes(role)) {
+    redirect(withMsg("/team", "error", "Name, an 11-digit phone and a password of at least 8 characters are needed."));
   }
   const err = await adminUsers({ action: "create", full_name, phone, role, password });
   if (err) redirect(withMsg("/team", "error", err));
@@ -157,7 +160,7 @@ export async function createPerson(form: FormData) {
 export async function resetPassword(form: FormData) {
   await requireAdmin();
   const password = String(form.get("password") ?? "");
-  if (password.length < 6) redirect(withMsg("/team", "error", "Password must be at least 6 characters."));
+  if (password.length < 8) redirect(withMsg("/team", "error", "Password must be at least 8 characters."));
   const err = await adminUsers({ action: "reset_password", user_id: String(form.get("user_id")), password });
   redirect(withMsg("/team", err ? "error" : "msg", err ?? "Password changed. Give the new password to them."));
 }

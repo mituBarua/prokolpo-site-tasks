@@ -7,9 +7,11 @@ import { listSites } from "@/lib/pms";
 
 const ROLE_LABEL = { admin: "Admin", manager: "Manager", engineer: "Site engineer" } as const;
 
+// Readable but hard to guess: 3 words + 2 digits, about 16 characters.
 function suggestPassword() {
-  const words = ["kath", "rong", "tiles", "site", "board", "matha"];
-  return `${words[Math.floor(Math.random() * words.length)]}-${Math.floor(1000 + Math.random() * 9000)}`;
+  const words = ["kath", "rong", "tiles", "board", "matha", "deyal", "jhal", "pani", "dorja", "janala", "chad", "mati", "lal", "nil", "sobuj", "holud"];
+  const pick = () => words[crypto.getRandomValues(new Uint32Array(1))[0] % words.length];
+  return `${pick()}-${pick()}-${pick()}-${10 + (crypto.getRandomValues(new Uint32Array(1))[0] % 90)}`;
 }
 
 export default async function TeamPage({ searchParams }: { searchParams: Promise<{ msg?: string; error?: string }> }) {
@@ -90,7 +92,7 @@ export default async function TeamPage({ searchParams }: { searchParams: Promise
               </div>
             </fieldset>
             <label className="label">Password
-              <input name="password" defaultValue={suggestPassword()} required minLength={6} className="input font-normal" />
+              <input name="password" defaultValue={suggestPassword()} required minLength={8} className="input font-normal" />
               <span className="text-xs font-normal text-muted">Give this to them yourself. There is no option in the app to change it.</span>
             </label>
             <button className="btn">Create account</button>

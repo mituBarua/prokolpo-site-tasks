@@ -6,8 +6,8 @@ export default function LoginForm() {
   const [error, action, pending] = useActionState(login, null);
   return (
     <form action={action} className="flex flex-col gap-4">
-      <label className="label">Phone number
-        <input name="phone" type="text" inputMode="tel" autoComplete="username" placeholder="01XXXXXXXXX" className="input" required />
+      <label className="label">Phone number (office: email)
+        <input name="phone" type="text" autoComplete="username" placeholder="01XXXXXXXXX" className="input" required />
       </label>
       <label className="label">Password
         <input name="password" type="password" autoComplete="current-password" className="input" required />

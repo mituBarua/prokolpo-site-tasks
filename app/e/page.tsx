@@ -4,6 +4,7 @@ import { supabaseServer } from "@/lib/supabase/server";
 import { addDays, bdToday, fmtDay, fmtTime } from "@/lib/util";
 import { Brand, Empty } from "@/components/ui";
 import EngineerNav from "@/components/EngineerNav";
+import PushToggle from "@/components/PushToggle";
 import { logout } from "@/app/login/actions";
 import { listSites, siteNames } from "@/lib/pms";
 
@@ -97,6 +98,8 @@ export default async function EngineerHome({ searchParams }: { searchParams: Sea
                 </>
               )}
             </div>
+
+            <PushToggle />
 
             <div className="flex items-baseline">
               <h2 className="text-base font-bold">My tasks</h2>

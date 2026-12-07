@@ -28,8 +28,8 @@ Deno.serve(async (req) => {
       const phone = digits(body.phone);
       const role = String(body.role);
       const password = String(body.password ?? "");
-      if (!full_name || phone.length < 10 || password.length < 6 || !["engineer", "manager", "admin"].includes(role)) {
-        return json({ error: "Name, phone, role and a password of at least 6 characters are needed" }, 400);
+      if (!full_name || phone.length < 10 || password.length < 8 || !["engineer", "manager", "admin"].includes(role)) {
+        return json({ error: "Name, phone, role and a password of at least 8 characters are needed" }, 400);
       }
       const { data: taken } = await admin.from("profiles").select("id").eq("phone", phone).maybeSingle();
       if (taken) return json({ error: "This phone number already has a login." }, 400);
@@ -43,7 +43,7 @@ Deno.serve(async (req) => {
       return json({ id: data.user.id });
     }
     case "reset_password": {
-      if (String(body.password ?? "").length < 6) return json({ error: "Password must be at least 6 characters." }, 400);
+      if (String(body.password ?? "").length < 8) return json({ error: "Password must be at least 8 characters." }, 400);
       const { error } = await admin.auth.admin.updateUserById(body.user_id, { password: body.password });
       return error ? json({ error: "Could not reset the password." }, 400) : json({ ok: true });
     }
