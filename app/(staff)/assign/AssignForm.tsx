@@ -71,11 +71,11 @@ export default function AssignForm({ sites, engineers, initialSite }: { sites: S
 
       <section className="card p-5 flex flex-col gap-3">
         <h2 className="text-base font-bold">2. Tasks</h2>
-        <div className="flex gap-2 text-xs text-muted"><span className="flex-1">What needs to be done</span><span className="w-36">Finish by</span><span className="w-11" /></div>
+        <div className="hidden sm:flex gap-2 text-xs text-muted"><span className="flex-1">What needs to be done</span><span className="w-40">Finish by</span><span className="w-11" /></div>
         {rows.map((r, i) => (
-          <div key={r.k} className="flex gap-2 items-center">
-            <input name="title" required={i === 0} placeholder="Task" aria-label={`Task ${i + 1}`} className="input flex-1 min-w-0" />
-            <input name="due" type="date" aria-label={`Task ${i + 1} finish by`} className="input w-36" />
+          <div key={r.k} className="flex flex-wrap sm:flex-nowrap gap-2 items-center pb-2 sm:pb-0 border-b sm:border-0 border-line2">
+            <input name="title" required={i === 0} placeholder={`Task ${i + 1}: what needs to be done`} aria-label={`Task ${i + 1}`} className="input flex-1 min-w-[12rem] basis-full sm:basis-auto" />
+            <input name="due" type="date" aria-label={`Task ${i + 1} finish by`} className="input w-auto flex-1 sm:flex-none sm:w-40" />
             <button type="button" aria-label="Remove task" disabled={rows.length === 1}
               onClick={() => setRows(rows.filter((x) => x.k !== r.k))}
               className="w-11 h-11 shrink-0 rounded-lg border border-line bg-white text-lg text-muted disabled:opacity-40">×</button>
